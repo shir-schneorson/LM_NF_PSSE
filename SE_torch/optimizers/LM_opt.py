@@ -4,9 +4,10 @@
 trust-region update. The prior is supplied through the `loss_func` (an
 `se_loss.SELoss` subclass): a plain data-fit loss gives model-only **LM**, a
 Gaussian latent prior gives **LMGS**, and a normalizing-flow latent prior gives
-**LMNF** / **LMNF-NLD** (with or without the log-determinant correction). Set
-``latent='ss'`` to optimize in the prior's latent space (recovering the state as
-``x = f(u)`` on return).
+**LMNF** / **LMNF-NLD** (with or without the log-determinant correction). The
+iterates live in the representation given by ``loss_func.encode`` (the prior's
+latent space for LMGS/LMNF) and the state is recovered with ``loss_func.decode``
+on return.
 """
 
 import torch
@@ -14,27 +15,24 @@ import math as mt
 from tqdm import tqdm
 
 from SE_torch.optimizers.base_optimizer import SEOptimizer
-from SE_torch.optimizers.se_loss import SELoss
 
 
 class LMOpt(SEOptimizer):
     """Levenberg-Marquardt state estimator with trust-region damping."""
     def __init__(self, **kwargs):
         super(LMOpt, self).__init__(**kwargs)
-        self.xtol = kwargs.get('xtol', 1e-6)
-        self.ftol = kwargs.get('ftol', 1e-8)
-        self.max_iter = int(kwargs.get('max_iter', 100))
+        self.xtol = 1e-6
+        self.ftol = 1e-8
+        self.max_iter = 100
         self.verbose = kwargs.get('verbose', True)
-        self.loss_func = kwargs.get('loss_func', SELoss(**kwargs))
-        self.latent = kwargs.get('latent', None)
-        self.cart = kwargs.get('cart', False)
+        self.loss_func = kwargs['loss_func']
         self.prefix = f'-{self.loss_func.__class__.__name__}'
 
-        self.sigma = kwargs.get('sigma', 0.1)
-        self.delta_init = kwargs.get('delta_init', None)
-        self.rho_tol_min = kwargs.get('rho_tol_min', 0.25)
-        self.rho_tol_max = kwargs.get('rho_tol_max', 0.75)
-        self.sb_inc = kwargs.get('sb_inc', 2.0)
+        self.sigma = 0.1
+        self.delta_init = None
+        self.rho_tol_min = 0.25
+        self.rho_tol_max = 0.75
+        self.sb_inc = 2.0
 
         self.device = torch.device(kwargs.get('device', 'cpu'))
 
@@ -44,8 +42,6 @@ class LMOpt(SEOptimizer):
         else:
             x = self.loss_func.x_init(x)
             x = self.loss_func.encode(x)
-            if self.latent is not None and self.latent != 'ss':
-                x = torch.zeros_like(x)
         return x
 
     def compute_D(self, J, D_prev=None):
@@ -124,7 +120,6 @@ class LMOpt(SEOptimizer):
         upper_vec = torch.linalg.solve_triangular(R_D_T, Q_D_b.unsqueeze(1), upper=True).squeeze(1)
         upper = (torch.norm(upper_vec) / max(delta, 1e-16)).item()
 
-
         try:
             if torch.linalg.matrix_rank(J) == min(J.shape):
                 grad_phi = self._grad_phi_alpha(D, Dp, R).item()
@@ -157,19 +152,18 @@ class LMOpt(SEOptimizer):
 
         return alpha
 
-    def compute_rho(self, x, D, step_size, alpha, grad=None):
+    def compute_rho(self, x, D, step_size, alpha):
         f = self.loss_func.compute_f(x)
         fp = self.loss_func.compute_f(x, step_size)
         Jp = torch.norm(self.loss_func.compute_J(x) @ step_size).pow(2)
         Dp = torch.norm(D @ step_size).pow(2)
-        grad_p = torch.norm(grad @ step_size)
         if fp > f:
-            return 0.0, f, fp, Jp, Dp, grad_p
+            return 0.0, f, fp, Jp, Dp
         num = (f - fp) / f.abs()
         denom = (0.5 * Jp + alpha * Dp) / f.abs()
-        return (num / denom).item(), f, fp, Jp, Dp, grad_p
+        return (num / denom).item(), f, fp, Jp, Dp
 
-    def _compute_ftol(self, f, Jp, Dp, grad_p, alpha):
+    def _compute_ftol(self, f, Jp, Dp, alpha):
         denom = (0.5 * Jp + alpha * Dp) / f.abs()
         return denom.item()
 
@@ -179,13 +173,11 @@ class LMOpt(SEOptimizer):
         x = self.loss_func.reshape_x(x)
         return delta / torch.norm(D @ x).item()
 
-    def __call__(self, x0, z, v, slk_bus, h_ac, nb, norm_H=None):
+    def __call__(self, x0, z, v, slk_bus, h_ac, nb):
         x0 = x0.to(self.device)
         z = z.to(self.device)
         v = v.to(self.device)
-        if norm_H is not None:
-            norm_H = norm_H.to(self.device)
-        self.loss_func.update_params(z, v, slk_bus, h_ac, nb, norm_H)
+        self.loss_func.update_params(z, v, slk_bus, h_ac, nb, None)
 
         x = self.process_x(x0)
 
@@ -201,10 +193,8 @@ class LMOpt(SEOptimizer):
         pbar = tqdm(range(self.max_iter), desc=f"Optimizing with LM{self.prefix}", disable=not self.verbose, leave=True, colour='green',
                     postfix={'loss': f"{f.item():.4f}"})
         for it in pbar:
-            if hasattr(self.loss_func, 'set_iter'):
-                self.loss_func.set_iter(it)
             step, lam = self.update_step(res, J, grad, D, delta)
-            rho, f, fp, Jp, Dp, grad_p = self.compute_rho(x, D, step, lam, grad)
+            rho, f, fp, Jp, Dp = self.compute_rho(x, D, step, lam)
 
             if rho > 1e-4:
                 x = self.loss_func.update_x(x, step).detach()
@@ -213,7 +203,7 @@ class LMOpt(SEOptimizer):
                 grad = self.loss_func.compute_grad(x)
                 D = self.compute_D(J, D_prev=D)
 
-            ftol = self._compute_ftol(f, Jp, Dp, grad_p, lam)
+            ftol = self._compute_ftol(f, Jp, Dp, lam)
             xtol = self._compute_xtol(x, D, delta)
             if ftol <= self.ftol and xtol <= self.xtol:
                 converged = True
@@ -226,7 +216,7 @@ class LMOpt(SEOptimizer):
                              loss=f"{f.item():.4f}",
                              ll=f"{ll:.4f}",
                              pl=f"{prior_loss.item():.4f}",)
-        ftol = self._compute_ftol(f, Jp, Dp, grad_p, lam)
+        ftol = self._compute_ftol(f, Jp, Dp, lam)
         xtol = self._compute_xtol(x, D, delta)
         ll = self.loss_func.likelihood_loss(x)
         prior_loss = self.loss_func.prior_loss(x)

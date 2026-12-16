@@ -34,10 +34,7 @@ def _long_df(results, setting):
     rows = []
     for ol_str, entry in results.items():
         ol = float(ol_str)
-        opt = entry.get("optimizers", entry)
-        for method, m in opt.items():
-            if method not in METHOD_LABELS:
-                continue
+        for method, m in entry["optimizers"].items():
             rows.append({
                 "setting": setting,
                 "ol": ol,
@@ -59,9 +56,7 @@ def make_table(id_results, ood_results):
     ols = sorted(df["ol"].unique())
     piv = piv.reindex(index=pd.MultiIndex.from_product([ols, ["ID", "OOD"]],
                                                        names=["ol", "setting"]))
-    ordered_cols = [METHOD_LABELS[m] for m in METHOD_ORDER
-                    if METHOD_LABELS[m] in piv.columns]
-    piv = piv.reindex(columns=ordered_cols)
+    piv = piv.reindex(columns=[METHOD_LABELS[m] for m in METHOD_ORDER])
     piv.index = [f"OL={ol:.2f} ({setting})" for (ol, setting) in piv.index]
     piv.index.name = ""
     return piv
@@ -91,12 +86,4 @@ def build_table(id_json, ood_json, out_tex):
         label="tab:id_ood_rmse_time",
     ))
     print(f"\nSaved LaTeX table to: {out_tex}")
-    return table
 
-
-if __name__ == "__main__":
-    build_table(
-        "./results/table_id/mean_results_by_observability.json",
-        "./results/table_ood/mean_results_by_observability.json",
-        "./results/table/table_id_ood.tex",
-    )

@@ -1,6 +1,5 @@
-# h_ac_torch.py
 import torch
-from SE_torch.net_preprocess.compose_measurement import Pi, Qi, Pf, Qf, Vm, Cm
+from SE_torch.net_preprocess.compose_measurement import Pi, Qi, Pf, Qf, Vm
 
 def complex_to_real_block(H: torch.Tensor) -> torch.Tensor:
     if not torch.is_complex(H):
@@ -59,29 +58,6 @@ def Hflow(pf, qf, nb, device=None):
     return torch.cat([HPij, HQij], dim=0)
 
 
-def Hcm(cm, nb, device=None):
-    I = torch.eye(nb, device=device, dtype=torch.complex128)
-
-    Ii = I[cm.i]
-    Ij = I[cm.j]
-
-    eii = torch.einsum('ik,il->ikl', Ii, Ii)  # (L, nb, nb)
-    eij = torch.einsum('ik,il->ikl', Ii, Ij)
-    eji = torch.einsum('ik,il->ikl', Ij, Ii)
-    ejj = torch.einsum('ik,il->ikl', Ij, Ij)
-
-    ysi = cm.ysi.unsqueeze(1).unsqueeze(2)
-    yij = cm.yij.unsqueeze(1).unsqueeze(2)
-
-    Hij = (
-        ysi * torch.conj(ysi) * eii
-        + torch.conj(ysi) * yij * eij
-        + ysi * torch.conj(yij) * eji
-        + yij * torch.conj(yij) * ejj
-    )
-    return Hij  # (L, nb, nb)
-
-
 def Hvm(vm, nb, device=None):
     I = torch.eye(nb, device=device, dtype=torch.complex128)
     IVmi = I[vm.i]
@@ -91,24 +67,17 @@ def Hvm(vm, nb, device=None):
 
 class H_AC:
     def __init__(self, sys, branch, meas_idx, device='cpu', dtype=torch.float32):
-        # default masks
-        Pi_idx = Qi_idx = Vm_idx = torch.zeros(sys.nb, dtype=torch.bool)
-        Pf_idx = Qf_idx = Cm_idx = torch.zeros_like(torch.as_tensor(branch.i, dtype=torch.long), dtype=torch.bool)
+        Pi_idx = torch.as_tensor(meas_idx['Pi_idx'], dtype=torch.bool)
+        Qi_idx = torch.as_tensor(meas_idx['Qi_idx'], dtype=torch.bool)
+        Pf_idx = torch.as_tensor(meas_idx['Pf_idx'], dtype=torch.bool)
+        Qf_idx = torch.as_tensor(meas_idx['Qf_idx'], dtype=torch.bool)
+        Vm_idx = torch.as_tensor(meas_idx['Vm_idx'], dtype=torch.bool)
 
-        # accept external masks (numpy/torch/bool array)
-        if meas_idx.get('Pi_idx') is not None: Pi_idx = torch.as_tensor(meas_idx['Pi_idx'], dtype=torch.bool)
-        if meas_idx.get('Qi_idx') is not None: Qi_idx = torch.as_tensor(meas_idx['Qi_idx'], dtype=torch.bool)
-        if meas_idx.get('Pf_idx') is not None: Pf_idx = torch.as_tensor(meas_idx['Pf_idx'], dtype=torch.bool)
-        if meas_idx.get('Qf_idx') is not None: Qf_idx = torch.as_tensor(meas_idx['Qf_idx'], dtype=torch.bool)
-        if meas_idx.get('Cm_idx') is not None: Cm_idx = torch.as_tensor(meas_idx['Cm_idx'], dtype=torch.bool)
-        if meas_idx.get('Vm_idx') is not None: Vm_idx = torch.as_tensor(meas_idx['Vm_idx'], dtype=torch.bool)
-
-        # build measurement objects (they may hold numpy; we'll convert inside H* funcs)
-        self.pi = Pi(Pi_idx, sys.bus, sys.Ybus, sys.Yij, sys.Yii)
-        self.qi = Qi(Qi_idx, sys.bus, sys.Ybus, sys.Yij, sys.Yii)
+        # build measurement objects
+        self.pi = Pi(Pi_idx, sys.Ybus)
+        self.qi = Qi(Qi_idx, sys.Ybus)
         self.pf = Pf(Pf_idx, branch)
         self.qf = Qf(Qf_idx, branch)
-        self.cm = Cm(Cm_idx, sys.bus, branch)
         self.vm = Vm(Vm_idx, sys.bus)
 
         self.nb = sys.nb
@@ -116,18 +85,11 @@ class H_AC:
         self.dtype = dtype
 
         # assemble H (complex128)
-        self.Hf = Hflow(self.pf, self.qf, self.nb, device=self.device)
-        self.Hc = Hcm(self.cm, self.nb, device=self.device)
-        self.Hi = Hinj(self.pi, self.qi, self.nb, device=self.device)
-        self.Hv = Hvm(self.vm, self.nb, device=self.device)
-        self.H = torch.cat([self.Hf, self.Hc, self.Hi, self.Hv], dim=0)
-        self.H_complex = self.H.clone()
-        self.H  = complex_to_real_block(self.H).to(dtype=torch.float64)
-
-    def _update_device_dtype(self, device, dtype):
-        self.device = device
-        self.dtype = dtype
-        self.H = self.H.to(device, dtype)
+        Hf = Hflow(self.pf, self.qf, self.nb, device=self.device)
+        Hi = Hinj(self.pi, self.qi, self.nb, device=self.device)
+        Hv = Hvm(self.vm, self.nb, device=self.device)
+        H = torch.cat([Hf, Hi, Hv], dim=0)
+        self.H = complex_to_real_block(H).to(dtype=torch.float64)
 
     def estimate(self, x):
         x = x.to(device=self.device, dtype=torch.float64)

@@ -1,0 +1,16 @@
+{
+  "_about": "Flow-matching prior (FlowMatching) on the reduced Cartesian state (input_dim = 234 = 2 x 117 non-slack buses): residual MLP of num_blocks = 6 SwiGLU blocks with AdaLN-zero time conditioning, 8.70M parameters. Weights: checkpoints/fm.pth. The flower block sets the FLOWER solver: N bridge steps per run, n_avg runs averaged.",
+  "input_dim": 234,
+  "hidden_dim": 384,
+  "num_blocks": 6,
+  "mlp_ratio": 2,
+  "t_embed_dim": 256,
+  "activation": "gelu",
+  "dropout": 0.0,
+  "t_max_freq": 1000.0,
+  "ckpt": "fm.pth",
+  "flower": {
+    "N": 100,
+    "n_avg": 20
+  }
+}

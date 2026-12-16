@@ -8,16 +8,12 @@ __pycache__/
 SE_torch/analysis/results/**
 !SE_torch/analysis/results/.gitkeep
 
-# Large model checkpoints (download separately -- see models/DOWNLOAD.md)
-SE_torch/learn_prior/models/**
-!SE_torch/learn_prior/models/DOWNLOAD.md
-SE_torch/learn_prior/FM/models/**
-!SE_torch/learn_prior/FM/models/DOWNLOAD.md
-
-# Large training datasets (download separately -- see data_parser/README.md).
-# The small normalization/prior tensors that ARE committed are whitelisted below.
-SE_torch/data_parser/data/**/*_dataset_*.pt
-SE_torch/data_parser/data/**/*.csv
+# Local training artifacts
+SE_torch/data_parser/
+SE_torch/learn_prior/models/
+SE_torch/learn_prior/FM/models/
+SE_torch/learn_prior/configs/
 
 full_code
 .claude
+.idea/

@@ -1,0 +1,8 @@
+{
+  "_about": "Normalizing-flow prior (VoltageFlow) on the reduced Cartesian state [2, h] (h = 117 non-slack buses). num_layers = 8 gives 16 affine coupling layers: 8 with graph-spectral bus masks (Laplacian eigenvectors) and 8 with real/imag channel masks, alternating. Conditioners are GatedMLPs (width c_hidden = 128, mlp_depth = 4 gated residual blocks, spectral norm on all linear layers except the output layer). Weights: checkpoints/nf.pth.",
+  "ckpt": "nf.pth",
+  "c_hidden": 128,
+  "mlp_depth": 4,
+  "h": 117,
+  "num_layers": 8
+}

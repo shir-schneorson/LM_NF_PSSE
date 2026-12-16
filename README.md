@@ -1,8 +1,8 @@
 # LMNF: Levenberg–Marquardt with Normalizing-Flow Priors for Power System State Estimation
 
-Reproducible code for the paper *"Levenberg–Marquardt with Normalizing-Flow
-Priors for Power System State Estimation"* (LMNF). It reproduces the paper's
-experiments on the IEEE 118-bus system:
+Code for the paper *"Levenberg–Marquardt with Normalizing-Flow Priors for Power
+System State Estimation"* (LMNF). It runs the paper's experiments on the IEEE
+118-bus system:
 
 * **Figure 1 / Figure 2** — RMSE vs. observability, in-distribution (ID) and
   out-of-distribution (OOD), comparing the generative-prior estimators
@@ -10,24 +10,14 @@ experiments on the IEEE 118-bus system:
 * **Table I** — RMSE and time-to-convergence at observability {0.3, 0.5, 0.7},
   ID and OOD, comparing **ProxNet**, **FLOWER**, **LM**, **LMNF**, **LBFGSNF**.
 
+The repository is self-contained: model weights, operating-point sets and prior
+tensors are included.
+
 ## Install
 ```bash
 pip install -r requirements.txt
 ```
-Python 3.10+ recommended. A GPU is optional; the default config runs on CPU.
-
-## Download the model checkpoints and datasets
-Large artifacts are not committed. Before running, download them into place:
-
-* Model checkpoints — see `SE_torch/learn_prior/models/DOWNLOAD.md` and
-  `SE_torch/learn_prior/FM/models/DOWNLOAD.md`.
-* The in-distribution operating-point set `val_dataset_vam.pt` (needed for the
-  ID figure/table) and, if retraining, the full state datasets — see
-  `SE_torch/data_parser/README.md`.
-
-The OOD operating points and all normalization/prior tensors are already
-bundled, so the **OOD figure is runnable as soon as the NF checkpoint is
-downloaded**.
+Python 3.10+ is required. The default config runs on CPU.
 
 ## Run the experiments
 ```bash
@@ -43,62 +33,69 @@ window), `--verbose`, `--config PATH`.
 
 Outputs are written under `SE_torch/analysis/results/`:
 `observability_id/` and `observability_ood/` hold the RMSE-vs-observability
-figures (`.png`/`.pdf`) and JSON results; `table/` holds the LaTeX table and its
-JSON.
+figures (`rmse_vs_observability.png`/`.pdf`) and the results JSON
+(`mean_results_by_observability.json`); `table/` holds `table_id_ood.tex` and
+the results JSONs in `table/id/` and `table/ood/`. The table is also printed as
+text.
 
-**Reproducibility.** Every trial is seeded (`base_seed + trial_index * seed_step`,
-configured in `configs/experiments.json`), so RMSE curves and table numbers are
-identical on every run. Wall-clock times in Table I depend on your hardware.
+Every trial is seeded (`base_seed + trial_index * seed_step`, set in
+`configs/experiments.json`), so RMSE values are identical on every run.
+Wall-clock times in Table I depend on the hardware.
 
-**Efficiency note.** ProxNet and FLOWER are used only in Table I, so they are
-built and evaluated only at the table observability levels — never during the
-figure sweep. ProxNet uses a separate checkpoint per observability level; FLOWER
-uses a single observability-agnostic model.
+ProxNet and FLOWER appear only in Table I, so they are built and evaluated only
+at the table observability levels. ProxNet uses one model per observability
+level; FLOWER uses a single observability-agnostic model.
+
+## Data
+`SE_torch/data/` holds:
+
+| File | Contents |
+|---|---|
+| `id_states.pt` | 4,000 in-distribution operating points, `[4000, 2, 118]` (angle in rad, magnitude in p.u.) |
+| `ood_states.pt` | 3,990 out-of-distribution operating points, `[3990, 2, 118]`, same layout |
+| `mean_vri.pt`, `std_vri.pt` | per-channel (real, imaginary) normalization of the Cartesian state, shape `[2]` (NF and FM priors) |
+| `mean_gaussian_vri.pt`, `cov_vri.pt` | Gaussian model of the Cartesian state, shapes `[236]` and `[236, 236]` (`mean_gaussian_vri.pt`: LMGS; `cov_vri.pt`: LMGS and the FLOWER prior covariance) |
+| `mean_gaussian_vam.pt` | mean polar state `[236]` (118 angles, then 118 magnitudes), the initial point of the iterative estimators (LM, LMGS, LMNF, LMNF-NLD, LBFGSNF); FLOWER and ProxNet do not use an initial point |
+
+Each trial draws one operating point from the ID or OOD set and generates noisy
+AC measurements from it at the requested observability level.
+
+## Models
+`SE_torch/checkpoints/` holds the model weights as PyTorch `state_dict`s:
+
+| File | Model | Config |
+|---|---|---|
+| `nf.pth` | normalizing-flow prior (LMNF, LMNF-NLD, LBFGSNF) | `analysis/configs/nf.json` |
+| `fm.pth` | flow-matching prior (FLOWER) | `analysis/configs/fm.json` |
+| `proxnet_obs0.{3,5,7}.pth` | ProxNet, one per observability level | `proxnet` block of `analysis/configs/experiments.json` |
 
 ## Repository layout
 ```
+nets/ieee118_186.mat           # IEEE 118-bus network
 SE_torch/
-  data_generator.py            # noisy AC measurements from ground-truth states
-  utils.py                     # init_start_point, normalize_measurements, RMSE
-  PF_equations/                # AC measurement model (cartesian / polar)
+  paths.py                     # locations of data, checkpoints and configs
+  data_generator.py            # noisy AC measurements from operating points
+  utils.py                     # initial point, RMSE
+  PF_equations/                # AC measurement model (Cartesian)
   net_preprocess/              # IEEE .mat parsing, measurement composition
   optimizers/
+    base_optimizer.py          # common estimator interface
     LM_opt.py                  # Levenberg-Marquardt (LM, LMGS, LMNF, LMNF-NLD)
     FO_se.py                   # L-BFGS estimator (LBFGSNF)
-    Flower_se.py               # flow-matching sampler (FLOWER)
+    Flower_se.py               # flow-matching posterior sampler (FLOWER)
     se_loss.py                 # MAP loss functions (data-fit + prior variants)
-    NR_acpf.py                 # Newton-Raphson AC power flow
   learn_prior/
-    NF/                        # normalizing-flow prior + training (nf_model.py)
-    FM/                        # flow-matching (FLOWER) model + training
-    ProxLinear/                # unrolled prox-linear net (ProxNet) + training
-    PIGNN/                     # data/estimator helpers reused by ProxNet (not a baseline)
-    pca_gaussian_prior.py      # empirical Gaussian prior (LMGS)
-    configs/                   # model configs referenced by the experiments
-    models/                    # checkpoints (download; see DOWNLOAD.md)
-  data_parser/data/            # bundled small tensors; large datasets download
+    NF/                        # normalizing-flow model
+    FM/                        # flow-matching model
+    ProxLinear/                # unrolled prox-linear net (ProxNet)
+  checkpoints/                 # model weights (state_dicts)
+  data/                        # operating points and prior tensors
   analysis/
-    run_experiments.py         # <-- entry point for all experiments
+    run_experiments.py         # entry point for all experiments
     plotting.py                # RMSE-vs-observability figures
-    generate_table.py          # Table I (LaTeX + text)
-    configs/experiments.json   # single experiment config
+    generate_table.py          # Table I (LaTeX file + printed text table)
+    configs/                   # experiments.json, nf.json, fm.json
 ```
-
-## Retrain the priors (optional)
-All training scripts read state datasets from `SE_torch/data_parser/data/`
-(download the `*_dataset_*.pt` files first — see `data_parser/README.md`).
-
-* **Normalizing-flow prior (LMNF):**
-  `python -m SE_torch.learn_prior.NF.nf_model` — see `main(config_path)`; config
-  `learn_prior/configs/nf_model_config_smart_v0.1.json`.
-* **ProxNet (per observability level):**
-  `python -m SE_torch.learn_prior.ProxLinear.train_prox_linear` with the
-  `learn_prior/configs/ProxLinear_paper_obs0_{3,5,7}_config.json` configs.
-* **FLOWER / flow matching (FM_v0.6):**
-  `cd SE_torch/learn_prior/FM && python FM.py -c ../configs/FM_v0.6_config.json`.
-  The v0.6 prior is trained on the slack-reduced state (`input_dim = 234`);
-  older 236-dim FM checkpoints are not compatible.
-* **Gaussian prior (LMGS):** `SE_torch/learn_prior/pca_gaussian_prior.py`.
 
 ## Citation
 If you use this code, please cite the paper (see the accompanying PDF / arXiv

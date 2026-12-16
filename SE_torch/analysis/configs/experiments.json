@@ -1,0 +1,53 @@
+{
+  "_about": "Single config for run_experiments.py. Shared settings at the top; per-distribution (id/ood) blocks below. Paths are relative to SE_torch/analysis/.",
+
+  "device": "cpu",
+
+  "base_seed": 2087,
+  "seed_step": 1,
+  "num_experiments": 100,
+
+  "observability_levels": [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+  "table_observability_levels": [0.3, 0.5, 0.7],
+  "table_dir": "./results/table",
+
+  "nf_model_config_name": "nf",
+
+  "proxnet": {
+    "I": 4,
+    "K": 3,
+    "activation": "relu",
+    "drop_unsampled": true,
+    "high_var": 10.0,
+    "device": "cpu",
+    "ckpts": {
+      "0.3": "../checkpoints/proxnet_obs0.3.pth",
+      "0.5": "../checkpoints/proxnet_obs0.5.pth",
+      "0.7": "../checkpoints/proxnet_obs0.7.pth"
+    }
+  },
+
+  "id": {
+    "fm_config_path": "configs/fm.json",
+    "out_dir": "./results/observability_id",
+    "generator_kwargs": {
+      "Pf_noise": 4e-4,
+      "Qf_noise": 4e-4,
+      "Pi_noise": 16e-3,
+      "Qi_noise": 16e-3,
+      "Vm_noise": 1e-4
+    }
+  },
+
+  "ood": {
+    "fm_config_path": "configs/fm.json",
+    "out_dir": "./results/observability_ood",
+    "generator_kwargs": {
+      "Pf_noise": 4e-4,
+      "Qf_noise": 4e-4,
+      "Pi_noise": 16e-3,
+      "Qi_noise": 16e-3,
+      "Vm_noise": 1e-4
+    }
+  }
+}
